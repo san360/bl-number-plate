@@ -119,15 +119,16 @@ class SidebarView:
         
         st.info(f"""
         **How it works:**
-        - Add your own custom numbers to get started
-        - Checks availability quickly (max {config.api.rate_limit_per_minute}/min)
-        - Export results to CSV
-        - Works on any device!
+    - Add your own custom numbers (supports single values & small ranges)
+    - Checks availability (max {config.api.rate_limit_per_minute}/min enforced)
+    - Caches recent responses for speed (5 min)
+    - Export results to CSV (no Excel export)
+    - Works on any device (responsive Streamlit UI)
         
         **Security Features:**
         - Input validation and sanitization
         - Rate limiting protection
-        - No data stored permanently
+    - No permanent data storage (session only)
         """)
         
         # Show debug info if enabled
