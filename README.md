@@ -265,13 +265,13 @@ max_custom_numbers = 1000
 
 ```mermaid
 flowchart TD
-   UI[Streamlit Views\nSidebar / Metrics / Tables] -->|User Actions| State[AppStateManager]
-   State -->|Session Data| Services[Services Layer\n(PlateCheckingService, PlateValidationService)]
-   Services --> Adapter[PlateCheckAdapter]
-   Adapter --> AuctionSite[(Basel-Landschaft Auction Site)]
-   Adapter --> Cache[(Streamlit Cache 5m)]
-   Settings[Config (lru_cache)] --> Services
-   Settings --> Adapter
+   UI["Streamlit Views<br/>Sidebar · Metrics · Tables"] -->|actions| State["AppStateManager"]
+   State -->|session data| Services["Services Layer<br/>PlateChecking + Validation"]
+   Services --> Adapter["PlateCheckAdapter"]
+   Adapter --> Cache[("Response Cache<br/>5m @st.cache_data")]
+   Adapter --> Auction[("Basel-Landschaft<br/>Auction Site")]    
+   Config[("Config<br/>lru_cache")] --> Services
+   Config --> Adapter
    subgraph Models
       PlateNumber
       CheckingSession
@@ -286,24 +286,26 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-   participant U as User
-   participant V as SidebarView
-   participant Svc as PlateCheckingService
-   participant A as PlateCheckAdapter
-   participant BL as Auction Site
-   participant Sess as CheckingSession
-   U->>V: Add numbers / Start
-   V->>Sess: Add PlateNumber(s)
-   loop For each pending plate
-      Svc->>A: build URL & request
-      A->>A: _enforce_rate_limit()
-      A->>BL: HTTP GET (init?tabNumber=4&...)
-      BL-->>A: HTML response
-      A->>A: _parse_response + _extract_price
-      A-->>Svc: CheckResult(status, price, url)
-      Svc->>Sess: Update plate status & index
+   autonumber
+   participant User
+   participant Sidebar as SidebarView
+   participant Session as CheckingSession
+   participant Service as PlateCheckingService
+   participant Adapter as PlateCheckAdapter
+   participant Site as AuctionSite
+
+   User->>Sidebar: Enter numbers & start
+   Sidebar->>Session: add PlateNumber(s)
+   loop Each pending plate
+      Service->>Adapter: build URL + request
+      Adapter->>Adapter: enforce rate limit
+      Adapter->>Site: HTTP GET /init?tabNumber=4
+      Site-->>Adapter: HTML
+      Adapter->>Adapter: parse + extract price
+      Adapter-->>Service: CheckResult
+      Service->>Session: update plate status
    end
-   Sess-->>UI: Metrics / Tables refresh
+   Session-->>User: refreshed metrics & tables
 ```
 
 ## 🚀 Performance Considerations
