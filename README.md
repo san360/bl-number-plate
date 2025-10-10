@@ -2,16 +2,22 @@
 
 A robust, enterprise-grade Streamlit application for checking the availability and pricing of Swiss number plates in the Basel-Landschaft canton. The application intelligently parses the Basel-Landschaft auction website to provide real-time availability and pricing information.
 
-## ✨ Features
+![Application UI](image/image.png)
 
-- **Real-time Availability Checking**: Checks current availability status from Basel-Landschaft auction site
-- **Price Information**: Displays auction prices for available plates (e.g., "160 CHF")
-- **Intelligent HTML Parsing**: Handles complex tab-based auction site structure
-- **Bulk Checking**: Process multiple plate numbers simultaneously
-- **Export Functionality**: Export results to CSV/Excel formats
-- **Rate Limiting**: Respectful API usage with configurable rate limits
-- **Secure Architecture**: Enterprise-grade security and validation
-- **Responsive UI**: Modern, user-friendly interface with real-time progress tracking
+## ✨ Features (Validated)
+
+- **Real-time Availability Checking**: ✅ Implemented via `PlateCheckAdapter.check_availability_sync` using live HTTP GET requests.
+- **Price Information**: ✅ Extracted in `_extract_price()` (e.g., returns values like `160 CHF`).
+- **Intelligent HTML Parsing**: ✅ Regex parsing focusing on `tabContent4` to avoid hidden tabs.
+- **Bulk Checking**: ✅ `CheckingSession` manages multiple plates; sidebar input supports ranges and lists.
+- **Export Functionality**: ✅ CSV download implemented (`st.download_button`). Excel export ❌ (not implemented) — README adjusted.
+- **Rate Limiting**: ✅ Adapter-side minute window enforcement in `_enforce_rate_limit()` (sleep-based). No token bucket despite prior claim.
+- **Secure Architecture**: ✅ Input sanitization (`PlateValidationService.sanitize_input_string`), filename validation, limited ranges, duplicate suppression.
+- **Responsive UI**: ✅ Progress, metrics, status messaging present (`MetricsView`, `DataTablesView`).
+- **Caching**: ✅ Streamlit `@st.cache_data` on HTTP response (5 min) and LRU config cache.
+- **Session Isolation**: ✅ Per-user `st.session_state` with `AppStateManager`.
+
+> Note: Removed claim of Excel export and token bucket algorithm (not present in current code). Debounce logic and advanced garbage collection hooks are also not implemented and were removed below.
 
 ## 🏗️ Architecture Overview
 
@@ -115,7 +121,7 @@ The application integrates with the official Basel-Landschaft auction website (`
 2. **Tab Content Focus**: Specifically targets `tabContent4` (car auction section) to avoid false positives from inactive tabs
 3. **Availability Detection**: Looks for `reservationPrice` divs to identify available plates with pricing
 4. **Price Extraction**: Extracts Swiss franc pricing (e.g., "160 CHF") from auction data
-5. **Rate Limiting**: Implements respectful 60 requests/minute rate limiting
+5. **Rate Limiting**: Simple counter + sleep reset enforcing ≤ configured requests/minute (not token bucket)
 
 ### Plate Number Validation
 
@@ -255,29 +261,69 @@ max_custom_numbers = 1000
 - **Streamlit security guidelines** compliance
 - **Swiss data protection** friendly (no PII collection)
 
-## 🚀 Performance Optimizations
+## 🧩 Architecture Diagram
 
-### Multi-layered Caching
+```mermaid
+flowchart TD
+   UI[Streamlit Views\nSidebar / Metrics / Tables] -->|User Actions| State[AppStateManager]
+   State -->|Session Data| Services[Services Layer\n(PlateCheckingService, PlateValidationService)]
+   Services --> Adapter[PlateCheckAdapter]
+   Adapter --> AuctionSite[(Basel-Landschaft Auction Site)]
+   Adapter --> Cache[(Streamlit Cache 5m)]
+   Settings[Config (lru_cache)] --> Services
+   Settings --> Adapter
+   subgraph Models
+      PlateNumber
+      CheckingSession
+      CheckResult
+      PlateStatus
+   end
+   Services --> Models
+   State --> Models
+```
 
-- **Configuration cache** (1 hour TTL)
-- **API response cache** (5 minutes TTL)
-- **Session state management** with type safety
+## 🔁 Sequence Flow (Single Plate Check)
 
-### Efficient Processing
+```mermaid
+sequenceDiagram
+   participant U as User
+   participant V as SidebarView
+   participant Svc as PlateCheckingService
+   participant A as PlateCheckAdapter
+   participant BL as Auction Site
+   participant Sess as CheckingSession
+   U->>V: Add numbers / Start
+   V->>Sess: Add PlateNumber(s)
+   loop For each pending plate
+      Svc->>A: build URL & request
+      A->>A: _enforce_rate_limit()
+      A->>BL: HTTP GET (init?tabNumber=4&...)
+      BL-->>A: HTML response
+      A->>A: _parse_response + _extract_price
+      A-->>Svc: CheckResult(status, price, url)
+      Svc->>Sess: Update plate status & index
+   end
+   Sess-->>UI: Metrics / Tables refresh
+```
 
-- **Lazy loading** of resources
-- **Debounced API calls**
-- **Vectorized pandas operations**
-- **Memory-efficient data structures**
+## 🚀 Performance Considerations
 
-### Rate Limiting & Resource Management
+### Implemented
+- API response cache (5 min `@st.cache_data` on adapter requests)
+- Config cache via `functools.lru_cache` (replaced earlier Streamlit cache)
+- Session state isolation
+- Basic rate limiting (count + sleep)
 
-- **Token bucket rate limiting**
-- **Input size limits**
-- **Automatic garbage collection**
-- **Session cleanup on disconnect**
+### Not Implemented (Removed from claims)
+- Token bucket algorithm
+- Debounced API calls
+- Explicit memory optimization beyond standard Python/pandas usage
+- Excel export
+- Automatic session cleanup hooks beyond default Streamlit behavior
 
-## 🧪 Testing Strategy
+## 🧪 Testing Strategy (Planned)
+
+> Test suite references exist in README but no `tests/` directory is present yet. Below remains a recommended structure.
 
 ### Unit Tests
 
