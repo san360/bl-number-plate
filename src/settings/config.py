@@ -1,9 +1,19 @@
-"""Application configuration and secrets management."""
+"""Application configuration and secrets management.
+
+Refactor notes:
+ - Removed direct dependency on Streamlit at import time to satisfy Streamlit's
+     requirement that `st.set_page_config` be the first Streamlit call.
+ - Replaced `@st.cache_data` with `functools.lru_cache` to avoid invoking any
+     Streamlit APIs before the page is configured.
+ - Lazily accesses `st.secrets` only when available, importing Streamlit inside
+     the helper instead of at module import. This keeps configuration pure and
+     aligns with SRP (config loading independent of UI framework state).
+"""
 
 import os
 from dataclasses import dataclass
-from typing import Any, Dict
-import streamlit as st
+from functools import lru_cache
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -52,31 +62,35 @@ class AppConfig:
 
 
 def _get_secret_or_env(key: str, default: Any = None) -> Any:
-    """Get value from secrets.toml or environment variable."""
-    try:
-        # Try to get from Streamlit secrets first
-        keys = key.split(".")
-        value = st.secrets
-        for k in keys:
-            value = value[k]
+    """Get value from Streamlit secrets (lazily) or environment variable.
+
+    Streamlit is imported lazily so that no Streamlit API is touched during
+    module import, preventing premature initialization before
+    `st.set_page_config` is called in `main.py`.
+    """
+    # Attempt to read from Streamlit secrets if Streamlit is available
+    try:  # pragma: no cover - defensive import guard
+        import streamlit as st  # type: ignore
+        value: Any = st.secrets
+        for part in key.split('.'):  # Navigate nested keys
+            value = value[part]
         return value
-    except (KeyError, AttributeError):
-        # Fallback to environment variable
-        env_key = key.replace(".", "_").upper()
-        env_value = os.getenv(env_key, default)
-        
-        # Convert string booleans
+    except Exception:
+        # Fallback to environment variables
+        env_key = key.replace('.', '_').upper()
+        env_value: Any = os.getenv(env_key, default)
+
         if isinstance(env_value, str):
-            if env_value.lower() in ("true", "1", "yes", "on"):
+            lowered = env_value.lower()
+            if lowered in ("true", "1", "yes", "on"):
                 return True
-            elif env_value.lower() in ("false", "0", "no", "off"):
+            if lowered in ("false", "0", "no", "off"):
                 return False
-            # Try to convert to int
+            # Attempt int conversion, ignore if not int-like
             try:
                 return int(env_value)
             except ValueError:
-                pass
-        
+                return env_value
         return env_value
 
 
@@ -123,8 +137,11 @@ def load_config() -> AppConfig:
     )
 
 
-# Global config instance - cached for performance
-@st.cache_data(ttl=3600)  # Cache for 1 hour
+@lru_cache(maxsize=1)
 def get_config() -> AppConfig:
-    """Get cached application configuration."""
+    """Get cached application configuration without touching Streamlit APIs.
+
+    Using `lru_cache` keeps this function framework-agnostic and ensures we do
+    not call Streamlit before page configuration.
+    """
     return load_config()
